@@ -1,0 +1,18 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="sfIconBg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F766E" />
+      <stop offset="52%" stop-color="#0D9488" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <linearGradient id="sfIconRibbon" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#CCFBF1" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="18" fill="url(#sfIconBg)" />
+  <rect x="5" y="5" width="54" height="54" rx="17" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.5" />
+  <path d="M18 39C18 28 24 20 33 20C39 20 43 24 43 29.5C43 35.5 37.5 39 32 39C28 39 25 36.5 25 33C25 29.8 27.5 27.5 31 27.5C34 27.5 36 29.2 36 31.8" stroke="url(#sfIconRibbon)" stroke-width="4.2" stroke-linecap="round" />
+  <circle cx="44.5" cy="43.5" r="4.5" fill="#FDE047" stroke="#0F172A" stroke-width="1.5" />
+  <circle cx="19.5" cy="20.5" r="3" fill="#5EEAD4" />
+</svg>
