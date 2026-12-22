@@ -5,10 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { useAuth, useOrganization } from "@clerk/nextjs";
+import { useAuth, useOrganization, useUser } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
 import { formatDistanceToNow } from "date-fns";
 import {
+  Eye,
   LayoutGrid,
   MoreHorizontal,
   Plus,
@@ -43,12 +44,15 @@ export const BoardList = ({
 }: BoardListProps) => {
   const router = useRouter();
   const { userId } = useAuth();
+  const { user } = useUser();
   const { organization } = useOrganization();
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const data = useQuery(api.boards.get, {
     orgId,
-    ...query,
+    search: query.search,
+    favorites: query.favorites,
+    email: user?.primaryEmailAddress?.emailAddress,
   });
 
   const { mutate: createBoard, pending: creating } = useApiMutation(api.board.create);
@@ -186,6 +190,8 @@ export const BoardList = ({
               createdAt={board._creationTime}
               orgId={board.orgId}
               isFavorite={board.isFavorite}
+              access={board.access}
+              isOwner={board.isOwner}
             />
           ))}
         </div>
@@ -221,9 +227,17 @@ export const BoardList = ({
                     />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 truncate">
-                      {board.title}
-                    </p>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {board.title}
+                      </p>
+                      {board.access === "view" && (
+                        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-slate-100 border border-stone-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          <Eye className="h-2.5 w-2.5" />
+                          View only
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-slate-500 truncate mt-0.5">
                       {authorLabel} · {createdLabel}
                     </p>
@@ -242,7 +256,13 @@ export const BoardList = ({
                       )}
                     />
                   </button>
-                  <Actions id={board._id} title={board.title} side="left">
+                  <Actions
+                    id={board._id}
+                    title={board.title}
+                    canEdit={board.access === "edit"}
+                    isOwner={board.isOwner}
+                    side="left"
+                  >
                     <button
                       type="button"
                       onClick={(e) => {

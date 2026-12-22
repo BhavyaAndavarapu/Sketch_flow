@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEventHandler, useEffect, useState } from "react";
+import { useOrganization, useUser } from "@clerk/nextjs";
 import { toast } from "sonner";
 
 import {
@@ -19,6 +20,8 @@ import { useApiMutation } from "@/hooks/use-api-mutation";
 import { api } from "@/convex/_generated/api";
 
 export const RenameModal = () => {
+  const { organization } = useOrganization();
+  const { user } = useUser();
   const { 
     mutate, 
     pending
@@ -44,6 +47,8 @@ export const RenameModal = () => {
     mutate({
       id: initialValues.id,
       title,
+      orgId: organization?.id,
+      email: user?.primaryEmailAddress?.emailAddress,
     })
       .then(() => {
         toast.success("Canvas renamed");

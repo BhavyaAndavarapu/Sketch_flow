@@ -28,6 +28,7 @@ interface TextProps {
   layer: TextLayer;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   selectionColor?: string;
+  readOnly?: boolean;
 };
 
 export const Text = ({
@@ -35,6 +36,7 @@ export const Text = ({
   onPointerDown,
   id,
   selectionColor,
+  readOnly = false,
 }: TextProps) => {
   const { x, y, width, height, fill, value } = layer;
 
@@ -42,10 +44,11 @@ export const Text = ({
     { storage },
     newValue: string,
   ) => {
+    if (readOnly) return;
     const liveLayers = storage.get("layers");
 
     liveLayers.get(id)?.set("value", newValue);
-  }, []);
+  }, [readOnly]);
 
   const handleContentChange = (e: ContentEditableEvent) => {
     updateValue(e.target.value);
@@ -63,6 +66,7 @@ export const Text = ({
       }}
     >
       <ContentEditable
+        disabled={readOnly}
         html={value || "Text"}
         onChange={handleContentChange}
         className={cn(

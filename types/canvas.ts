@@ -15,6 +15,7 @@ export enum LayerType {
   Path,
   Text,
   Note,
+  Line,
 };
 
 export type RectangleLayer = {
@@ -68,6 +69,28 @@ export type NoteLayer = {
   value?: string;
 };
 
+export type LineBinding = {
+  layerId: string;
+  side: Side;
+};
+
+export type LineStyle = "elbow" | "corner" | "straight";
+
+export type LineLayer = {
+  type: LayerType.Line;
+  x: number;
+  y: number;
+  height: number;
+  width: number;
+  fill: Color;
+  lineStyle?: LineStyle;
+  flipX?: boolean;
+  flipY?: boolean;
+  startBinding?: LineBinding;
+  endBinding?: LineBinding;
+  value?: string;
+};
+
 export type Point = {
   x: number;
   y: number;
@@ -87,6 +110,13 @@ export enum Side {
   Right = 8,
 };
 
+export type InsertableLayerType =
+  | LayerType.Ellipse
+  | LayerType.Rectangle
+  | LayerType.Text
+  | LayerType.Note
+  | LayerType.Line;
+
 export type CanvasState = 
   | {
       mode: CanvasMode.None;
@@ -102,7 +132,15 @@ export type CanvasState =
     }
   | {
       mode: CanvasMode.Inserting,
-      layerType: LayerType.Ellipse | LayerType.Rectangle | LayerType.Text | LayerType.Note;
+      layerType: InsertableLayerType;
+      origin?: Point;
+      current?: Point;
+      startBinding?: LineBinding;
+      endBinding?: LineBinding;
+    }
+  | {
+      mode: CanvasMode.LineEndpoint,
+      endpoint: "start" | "end";
     }
   | {
       mode: CanvasMode.Pencil,
@@ -125,6 +163,13 @@ export enum CanvasMode {
   Inserting,
   Resizing,
   Pencil,
+  LineEndpoint,
 };
 
-export type Layer = RectangleLayer | EllipseLayer | PathLayer | TextLayer | NoteLayer
+export type Layer =
+  | RectangleLayer
+  | EllipseLayer
+  | PathLayer
+  | TextLayer
+  | NoteLayer
+  | LineLayer

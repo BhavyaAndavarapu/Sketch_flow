@@ -11,17 +11,20 @@ import { Ellipse } from "./ellipse";
 import { Rectangle } from "./rectangle";
 import { Note } from "./note";
 import { Path } from "./path";
+import { Line } from "./line";
 
 interface LayerPreviewProps {
   id: string;
   onLayerPointerDown: (e: React.PointerEvent, layerId: string) => void;
   selectionColor?: string;
+  readOnly?: boolean;
 };
 
 export const LayerPreview = memo(({
   id,
   onLayerPointerDown,
   selectionColor,
+  readOnly = false,
 }: LayerPreviewProps) => {
   const layer = useStorage((root) => root.layers.get(id));
 
@@ -49,6 +52,7 @@ export const LayerPreview = memo(({
           layer={layer}
           onPointerDown={onLayerPointerDown}
           selectionColor={selectionColor}
+          readOnly={readOnly}
         />
       );
     case LayerType.Text:
@@ -58,6 +62,7 @@ export const LayerPreview = memo(({
           layer={layer}
           onPointerDown={onLayerPointerDown}
           selectionColor={selectionColor}
+          readOnly={readOnly}
         />
       );
     case LayerType.Ellipse:
@@ -72,6 +77,15 @@ export const LayerPreview = memo(({
     case LayerType.Rectangle:
       return (
         <Rectangle
+          id={id}
+          layer={layer}
+          onPointerDown={onLayerPointerDown}
+          selectionColor={selectionColor}
+        />
+      );
+    case LayerType.Line:
+      return (
+        <Line
           id={id}
           layer={layer}
           onPointerDown={onLayerPointerDown}

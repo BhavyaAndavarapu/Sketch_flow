@@ -1,28 +1,39 @@
 "use client";
 
-import { toast } from "sonner";
 import { Share2 } from "lucide-react";
+import { useOrganization, useUser } from "@clerk/nextjs";
+import { useQuery } from "convex/react";
 
 import { Hint } from "@/components/hint";
+import { api } from "@/convex/_generated/api";
+import { Id } from "@/convex/_generated/dataModel";
 import { connectionIdToColor } from "@/lib/utils";
 import { useOthers, useSelf } from "@/liveblocks.config";
+import { useShareModal } from "@/store/use-share-modal";
 
 import { UserAvatar } from "./user-avatar";
 
 const MAX_SHOWN_USERS = 2;
 
-export const Participants = () => {
+interface ParticipantsProps {
+  boardId: string;
+}
+
+export const Participants = ({ boardId }: ParticipantsProps) => {
   const users = useOthers();
   const currentUser = useSelf();
+  const { organization } = useOrganization();
+  const { user } = useUser();
+  const { onOpen: onOpenShare } = useShareModal();
+
+  const board = useQuery(api.board.getAccessDetails, {
+    id: boardId as Id<"boards">,
+    orgId: organization?.id,
+    email: user?.primaryEmailAddress?.emailAddress,
+  });
+
   const hasMoreUsers = users.length > MAX_SHOWN_USERS;
   const activeCount = users.length + (currentUser ? 1 : 0);
-
-  const handleCopyShareLink = () => {
-    navigator.clipboard
-      .writeText(window.location.href)
-      .then(() => toast.success("Canvas link copied"))
-      .catch(() => toast.error("Failed to copy link"));
-  };
 
   return (
     <div className="absolute h-12 top-4 right-4 z-10 bg-white/95 backdrop-blur-md border border-stone-200/90 rounded-2xl px-3 flex items-center gap-x-2.5 shadow-lg shadow-slate-900/5">
@@ -66,10 +77,10 @@ export const Participants = () => {
 
       <div className="h-5 w-[1px] bg-stone-200 mx-0.5" />
 
-      <Hint label="Copy share link" side="bottom" sideOffset={10}>
+      <Hint label="Share & access" side="bottom" sideOffset={10}>
         <button
           type="button"
-          onClick={handleCopyShareLink}
+          onClick={() => onOpenShare(boardId, board?.title || "Canvas")}
           className="inline-flex items-center gap-x-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 text-xs font-semibold transition-colors shadow-sm"
         >
           <Share2 className="h-3.5 w-3.5" />

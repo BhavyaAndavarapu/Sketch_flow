@@ -28,6 +28,7 @@ interface NoteProps {
   layer: NoteLayer;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   selectionColor?: string;
+  readOnly?: boolean;
 };
 
 export const Note = ({
@@ -35,6 +36,7 @@ export const Note = ({
   onPointerDown,
   id,
   selectionColor,
+  readOnly = false,
 }: NoteProps) => {
   const { x, y, width, height, fill, value } = layer;
 
@@ -42,10 +44,11 @@ export const Note = ({
     { storage },
     newValue: string,
   ) => {
+    if (readOnly) return;
     const liveLayers = storage.get("layers");
 
     liveLayers.get(id)?.set("value", newValue);
-  }, []);
+  }, [readOnly]);
 
   const handleContentChange = (e: ContentEditableEvent) => {
     updateValue(e.target.value);
@@ -65,6 +68,7 @@ export const Note = ({
       className="shadow-md drop-shadow-xl rounded-xl"
     >
       <ContentEditable
+        disabled={readOnly}
         html={value || "Note"}
         onChange={handleContentChange}
         className={cn(

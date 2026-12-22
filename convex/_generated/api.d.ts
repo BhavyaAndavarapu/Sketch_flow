@@ -14,6 +14,7 @@ import type {
   FilterApi,
   FunctionReference,
 } from "convex/server";
+import type * as access from "../access.js";
 import type * as board from "../board.js";
 import type * as boards from "../boards.js";
 
@@ -26,6 +27,7 @@ import type * as boards from "../boards.js";
  * ```
  */
 declare const fullApi: ApiFromModules<{
+  access: typeof access;
   board: typeof board;
   boards: typeof boards;
 }>;

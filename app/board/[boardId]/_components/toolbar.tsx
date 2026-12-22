@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   Circle,
   MousePointer2,
   Pencil,
@@ -96,6 +97,18 @@ export const Toolbar = ({
           }
         />
         <ToolButton
+          label="Arrow (L)"
+          icon={ArrowUpRight}
+          onClick={() => setCanvasState({
+            mode: CanvasMode.Inserting,
+            layerType: LayerType.Line,
+          })}
+          isActive={
+            canvasState.mode === CanvasMode.Inserting &&
+            canvasState.layerType === LayerType.Line
+          }
+        />
+        <ToolButton
           label="Freehand pen (P)"
           icon={Pencil}
           onClick={() => setCanvasState({
@@ -125,6 +138,6 @@ export const Toolbar = ({
 
 export const ToolbarSkeleton = () => {
   return (
-    <div className="absolute bottom-5 left-1/2 -translate-x-1/2 h-[52px] w-[390px] max-w-[calc(100vw-24px)] bg-slate-950/90 border border-slate-800 rounded-2xl shadow-2xl" />
+    <div className="absolute bottom-5 left-1/2 -translate-x-1/2 h-[52px] w-[434px] max-w-[calc(100vw-24px)] bg-slate-950/90 border border-slate-800 rounded-2xl shadow-2xl" />
   );
 };

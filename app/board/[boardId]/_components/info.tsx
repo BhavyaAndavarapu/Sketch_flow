@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Menu, Pencil } from "lucide-react";
+import { Eye, Menu, Pencil } from "lucide-react";
+import { useOrganization, useUser } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
 
 import { Hint } from "@/components/hint";
@@ -14,24 +15,30 @@ import { useRenameModal } from "@/store/use-rename-modal";
 
 interface InfoProps {
   boardId: string;
+  canEdit?: boolean;
 }
 
 const TabSeparator = () => {
-  return (
-    <div className="h-5 w-[1px] bg-stone-200 mx-1.5" />
-  );
+  return <div className="h-5 w-[1px] bg-stone-200 mx-1.5" />;
 };
 
 export const Info = ({
   boardId,
+  canEdit = true,
 }: InfoProps) => {
   const { onOpen } = useRenameModal();
+  const { organization } = useOrganization();
+  const { user } = useUser();
 
-  const data = useQuery(api.board.get, {
+  const data = useQuery(api.board.getAccessDetails, {
     id: boardId as Id<"boards">,
+    orgId: organization?.id,
+    email: user?.primaryEmailAddress?.emailAddress,
   });
 
   if (!data) return <InfoSkeleton />;
+
+  const editable = canEdit && data.myAccess === "edit";
 
   return (
     <div className="absolute top-4 left-4 z-10 bg-white/95 backdrop-blur-md border border-stone-200/90 rounded-2xl px-2.5 h-12 flex items-center shadow-lg shadow-slate-900/5">
@@ -51,20 +58,34 @@ export const Info = ({
         </Button>
       </Hint>
       <TabSeparator />
-      <Hint label="Rename canvas" side="bottom" sideOffset={10}>
-        <Button
-          variant="board"
-          className="group text-sm font-semibold text-slate-800 px-2.5 h-9 rounded-xl max-w-[200px]"
-          onClick={() => onOpen(data._id, data.title)}
-        >
-          <span className="truncate">{data.title}</span>
-          <Pencil className="h-3 w-3 ml-1.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-        </Button>
-      </Hint>
+      {editable ? (
+        <Hint label="Rename canvas" side="bottom" sideOffset={10}>
+          <Button
+            variant="board"
+            className="group text-sm font-semibold text-slate-800 px-2.5 h-9 rounded-xl max-w-[200px]"
+            onClick={() => onOpen(data.boardId, data.title)}
+          >
+            <span className="truncate">{data.title}</span>
+            <Pencil className="h-3 w-3 ml-1.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+          </Button>
+        </Hint>
+      ) : (
+        <div className="flex items-center gap-2 px-2.5 h-9 max-w-[240px]">
+          <span className="text-sm font-semibold text-slate-800 truncate">
+            {data.title}
+          </span>
+          <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-slate-100 border border-stone-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+            <Eye className="h-3 w-3" />
+            View only
+          </span>
+        </div>
+      )}
       <TabSeparator />
       <Actions
-        id={data._id}
+        id={data.boardId}
         title={data.title}
+        canEdit={editable}
+        isOwner={data.isOwner}
         side="bottom"
         sideOffset={10}
       >

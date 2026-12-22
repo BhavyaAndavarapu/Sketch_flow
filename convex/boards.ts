@@ -1,6 +1,6 @@
 import { v } from "convex/values";
-import { getAllOrThrow } from "convex-helpers/server/relationships";
 
+import { resolveBoardAccess } from "./access";
 import { query } from "./_generated/server";
 
 export const get = query({
@@ -8,6 +8,7 @@ export const get = query({
     orgId: v.string(),
     search: v.optional(v.string()),
     favorites: v.optional(v.string()),
+    email: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
@@ -19,7 +20,7 @@ export const get = query({
     if (args.favorites) {
       const favoritedBoards = await ctx.db
         .query("userFavorites")
-        .withIndex("by_user_org", (q) => 
+        .withIndex("by_user_org", (q) =>
           q
             .eq("userId", identity.subject)
             .eq("orgId", args.orgId)
@@ -27,14 +28,33 @@ export const get = query({
         .order("desc")
         .collect();
 
-      const ids = favoritedBoards.map((b) => b.boardId);
+      const resolvedFavorites = await Promise.all(
+        favoritedBoards.map(async (fav) => {
+          const board = await ctx.db.get(fav.boardId);
+          if (!board) return null;
 
-      const boards = await getAllOrThrow(ctx.db, ids);
+          const access = await resolveBoardAccess(
+            ctx,
+            board,
+            identity.subject,
+            args.orgId,
+            identity.email ?? args.email,
+          );
 
-      return boards.map((board) => ({
-        ...board,
-        isFavorite: true,
-      }));
+          if (access === "none") return null;
+
+          return {
+            ...board,
+            isFavorite: true,
+            access,
+            isOwner: board.authorId === identity.subject,
+          };
+        })
+      );
+
+      return resolvedFavorites.filter(
+        (board): board is NonNullable<typeof board> => board !== null
+      );
     }
 
     const title = args.search as string;
@@ -43,7 +63,7 @@ export const get = query({
     if (title) {
       boards = await ctx.db
         .query("boards")
-        .withSearchIndex("search_title", (q) => 
+        .withSearchIndex("search_title", (q) =>
           q
             .search("title", title)
             .eq("orgId", args.orgId)
@@ -57,25 +77,40 @@ export const get = query({
         .collect();
     }
 
-    const boardsWithFavoriteRelation = boards.map((board) => {
-      return ctx.db
-        .query("userFavorites")
-        .withIndex("by_user_board", (q) => 
-          q
-            .eq("userId", identity.subject)
-            .eq("boardId", board._id)
-        )
-        .unique()
-        .then((favorite) => {
-          return {
-            ...board,
-            isFavorite: !!favorite,
-          };
-        });
-    });
+    const boardsWithMeta = await Promise.all(
+      boards.map(async (board) => {
+        const access = await resolveBoardAccess(
+          ctx,
+          board,
+          identity.subject,
+          args.orgId,
+          identity.email ?? args.email,
+        );
 
-    const boardsWithFavoriteBoolean = Promise.all(boardsWithFavoriteRelation);
+        if (access === "none") {
+          return null;
+        }
 
-    return boardsWithFavoriteBoolean;
+        const favorite = await ctx.db
+          .query("userFavorites")
+          .withIndex("by_user_board", (q) =>
+            q
+              .eq("userId", identity.subject)
+              .eq("boardId", board._id)
+          )
+          .unique();
+
+        return {
+          ...board,
+          isFavorite: !!favorite,
+          access,
+          isOwner: board.authorId === identity.subject,
+        };
+      })
+    );
+
+    return boardsWithMeta.filter(
+      (board): board is NonNullable<typeof board> => board !== null
+    );
   },
 });

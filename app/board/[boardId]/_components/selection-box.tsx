@@ -2,12 +2,14 @@
 
 import { memo } from "react";
 
+import { getLineEndpoints } from "@/lib/utils";
 import { LayerType, Side, XYWH } from "@/types/canvas";
 import { useSelf, useStorage } from "@/liveblocks.config";
 import { useSelectionBounds } from "@/hooks/use-selection-bounds";
 
 interface SelectionBoxProps {
   onResizeHandlePointerDown: (corner: Side, initialBounds: XYWH) => void;
+  onLineEndpointPointerDown: (endpoint: "start" | "end") => void;
 }
 
 const HANDLE_SIZE = 10;
@@ -32,16 +34,48 @@ const RESIZE_HANDLES: HandleSpec[] = [
 
 export const SelectionBox = memo(({
   onResizeHandlePointerDown,
+  onLineEndpointPointerDown,
 }: SelectionBoxProps) => {
   const soleLayerId = useSelf((me) =>
     me.presence.selection.length === 1 ? me.presence.selection[0] : null
   );
 
-  const isShowingHandles = useStorage((root) =>
-    soleLayerId && root.layers.get(soleLayerId)?.type !== LayerType.Path
+  const soleLayer = useStorage((root) =>
+    soleLayerId ? root.layers.get(soleLayerId) : null
   );
 
+  const isShowingBoxHandles =
+    soleLayer &&
+    soleLayer.type !== LayerType.Path &&
+    soleLayer.type !== LayerType.Line;
+
   const bounds = useSelectionBounds();
+
+  if (soleLayer?.type === LayerType.Line) {
+    const { start, end } = getLineEndpoints(soleLayer);
+    const endpoints: Array<{ key: "start" | "end"; x: number; y: number }> = [
+      { key: "start", x: start.x, y: start.y },
+      { key: "end", x: end.x, y: end.y },
+    ];
+
+    return (
+      <>
+        {endpoints.map((ep) => (
+          <circle
+            key={ep.key}
+            cx={ep.x}
+            cy={ep.y}
+            r={HANDLE_SIZE / 2 + 1}
+            className="fill-white stroke-[1.75] stroke-teal-600 cursor-grab active:cursor-grabbing"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onLineEndpointPointerDown(ep.key);
+            }}
+          />
+        ))}
+      </>
+    );
+  }
 
   if (!bounds) {
     return null;
@@ -59,7 +93,7 @@ export const SelectionBox = memo(({
         width={bounds.width}
         height={bounds.height}
       />
-      {isShowingHandles && RESIZE_HANDLES.map((handle) => {
+      {isShowingBoxHandles && RESIZE_HANDLES.map((handle) => {
         const tx = bounds.x + bounds.width * handle.xFactor - HANDLE_SIZE / 2;
         const ty = bounds.y + bounds.height * handle.yFactor - HANDLE_SIZE / 2;
 

@@ -1,11 +1,20 @@
 "use client";
 
 import { memo } from "react";
-import { ArrowDownToLine, ArrowUpToLine, Trash2 } from "lucide-react";
+import { LiveObject } from "@liveblocks/client";
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  CornerDownRight,
+  MoveUpRight,
+  Trash2,
+  Workflow,
+} from "lucide-react";
 
+import { cn } from "@/lib/utils";
 import { Hint } from "@/components/hint";
-import { Camera, Color } from "@/types/canvas";
-import { useMutation, useSelf } from "@/liveblocks.config";
+import { Camera, Color, LayerType, LineLayer, LineStyle } from "@/types/canvas";
+import { useMutation, useSelf, useStorage } from "@/liveblocks.config";
 import { useDeleteLayers } from "@/hooks/use-delete-layers";
 import { useSelectionBounds } from "@/hooks/use-selection-bounds";
 
@@ -14,13 +23,35 @@ import { ColorPicker } from "./color-picker";
 interface SelectionToolsProps {
   camera: Camera;
   setLastUsedColor: (color: Color) => void;
+  setLastUsedLineStyle: (style: LineStyle) => void;
 }
+
+const LINE_STYLE_OPTIONS: Array<{
+  style: LineStyle;
+  label: string;
+  icon: typeof Workflow;
+}> = [
+  { style: "elbow", label: "S-curve connector", icon: Workflow },
+  { style: "corner", label: "L-bend connector", icon: CornerDownRight },
+  { style: "straight", label: "Straight arrow", icon: MoveUpRight },
+];
 
 export const SelectionTools = memo(({
   camera,
   setLastUsedColor,
+  setLastUsedLineStyle,
 }: SelectionToolsProps) => {
   const selection = useSelf((me) => me.presence.selection);
+
+  const selectedLineStyle = useStorage((root) => {
+    for (const id of selection) {
+      const layer = root.layers.get(id);
+      if (layer?.type === LayerType.Line) {
+        return layer.lineStyle ?? "elbow";
+      }
+    }
+    return null;
+  });
 
   const moveToFront = useMutation(({ storage }) => {
     const liveLayerIds = storage.get("layerIds");
@@ -71,6 +102,21 @@ export const SelectionTools = memo(({
     });
   }, [selection, setLastUsedColor]);
 
+  const setLineStyle = useMutation((
+    { storage },
+    lineStyle: LineStyle,
+  ) => {
+    const liveLayers = storage.get("layers");
+    setLastUsedLineStyle(lineStyle);
+
+    selection.forEach((id) => {
+      const layer = liveLayers.get(id);
+      if (layer?.get("type") === LayerType.Line) {
+        (layer as LiveObject<LineLayer>).set("lineStyle", lineStyle);
+      }
+    });
+  }, [selection, setLastUsedLineStyle]);
+
   const deleteLayers = useDeleteLayers();
   const selectionBounds = useSelectionBounds();
 
@@ -92,6 +138,26 @@ export const SelectionTools = memo(({
       }}
     >
       <ColorPicker onChange={setFill} />
+      {selectedLineStyle && (
+        <div className="flex items-center gap-x-1 pr-2 mr-2 border-r border-slate-800">
+          {LINE_STYLE_OPTIONS.map(({ style, label, icon: Icon }) => (
+            <Hint key={style} label={label}>
+              <button
+                type="button"
+                onClick={() => setLineStyle(style)}
+                className={cn(
+                  "h-8 w-8 rounded-xl flex items-center justify-center transition-colors",
+                  selectedLineStyle === style
+                    ? "bg-teal-500 text-slate-950"
+                    : "text-slate-300 hover:text-white hover:bg-slate-800"
+                )}
+              >
+                <Icon className="h-4 w-4" />
+              </button>
+            </Hint>
+          ))}
+        </div>
+      )}
       <div className="flex items-center gap-x-1">
         <Hint label="Bring forward">
           <button

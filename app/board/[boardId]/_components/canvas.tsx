@@ -2,8 +2,8 @@
 
 import { nanoid } from "nanoid";
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { LiveObject } from "@liveblocks/client";
-import { Grid3X3, LocateFixed } from "lucide-react";
+import { LiveMap, LiveObject } from "@liveblocks/client";
+import { Eye, Grid3X3, LocateFixed } from "lucide-react";
 
 import { 
   useHistory, 
@@ -18,8 +18,12 @@ import {
   colorToCss,
   connectionIdToColor, 
   findIntersectingLayersWithRectangle, 
+  findNearestAnchorPoint,
+  getLayerAnchorPoint,
+  getLineEndpoints,
   penPointsToPathLayer, 
   pointerEventToCanvasPoint, 
+  pointsToLineGeometry,
   resizeBounds,
 } from "@/lib/utils";
 import { 
@@ -27,7 +31,12 @@ import {
   CanvasMode, 
   CanvasState, 
   Color,
+  InsertableLayerType,
+  Layer,
   LayerType,
+  LineBinding,
+  LineLayer,
+  LineStyle,
   Point,
   Side,
   XYWH,
@@ -43,8 +52,48 @@ import { LayerPreview } from "./layer-preview";
 import { SelectionBox } from "./selection-box";
 import { SelectionTools } from "./selection-tools";
 import { CursorsPresence } from "./cursors-presence";
+import { ConnectorPreview } from "./connector-preview";
 
 const MAX_LAYERS = 100;
+
+function syncConnectedLines(
+  liveLayers: LiveMap<string, LiveObject<Layer>>,
+  changedIds: Set<string>,
+) {
+  if (changedIds.size === 0) {
+    return;
+  }
+
+  liveLayers.forEach((layer) => {
+    if (layer.get("type") !== LayerType.Line) {
+      return;
+    }
+
+    const lineLayer = layer as LiveObject<LineLayer>;
+    const startBinding = lineLayer.get("startBinding");
+    const endBinding = lineLayer.get("endBinding");
+
+    const startChanged = Boolean(startBinding && changedIds.has(startBinding.layerId));
+    const endChanged = Boolean(endBinding && changedIds.has(endBinding.layerId));
+
+    if (!startChanged && !endChanged) {
+      return;
+    }
+
+    const endpoints = getLineEndpoints(lineLayer.toObject());
+    const startTarget = startBinding ? liveLayers.get(startBinding.layerId) : undefined;
+    const endTarget = endBinding ? liveLayers.get(endBinding.layerId) : undefined;
+
+    const nextStart = startBinding && startTarget
+      ? getLayerAnchorPoint(startTarget.toObject(), startBinding.side)
+      : endpoints.start;
+    const nextEnd = endBinding && endTarget
+      ? getLayerAnchorPoint(endTarget.toObject(), endBinding.side)
+      : endpoints.end;
+
+    lineLayer.update(pointsToLineGeometry(nextStart, nextEnd));
+  });
+}
 
 interface CanvasProps {
   boardId: string;
@@ -54,11 +103,13 @@ export const Canvas = ({
   boardId,
 }: CanvasProps) => {
   const layerIds = useStorage((root) => root.layerIds);
+  const canWrite = useSelf((me) => me.canWrite);
 
   const pencilDraft = useSelf((me) => me.presence.pencilDraft);
   const [canvasState, setCanvasState] = useState<CanvasState>({
     mode: CanvasMode.None,
   });
+  const [hoverPoint, setHoverPoint] = useState<Point | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0 });
   const [showGrid, setShowGrid] = useState(true);
   const [lastUsedColor, setLastUsedColor] = useState<Color>({
@@ -66,6 +117,7 @@ export const Canvas = ({
     g: 148,
     b: 136,
   });
+  const [lastUsedLineStyle, setLastUsedLineStyle] = useState<LineStyle>("elbow");
 
  
 
@@ -76,7 +128,7 @@ export const Canvas = ({
 
   const insertLayer = useMutation((
     { storage, setMyPresence },
-    layerType: LayerType.Ellipse | LayerType.Rectangle | LayerType.Text | LayerType.Note,
+    layerType: InsertableLayerType,
     position: Point,
   ) => {
     const liveLayers = storage.get("layers");
@@ -102,6 +154,81 @@ export const Canvas = ({
     setCanvasState({ mode: CanvasMode.None });
   }, [lastUsedColor]);
 
+  const insertLine = useMutation((
+    { storage, setMyPresence },
+    start: Point,
+    end: Point,
+    startBinding?: LineBinding,
+    endBinding?: LineBinding,
+  ) => {
+    const liveLayers = storage.get("layers");
+    if (liveLayers.size >= MAX_LAYERS) {
+      return;
+    }
+
+    const liveLayerIds = storage.get("layerIds");
+    const layerId = nanoid();
+    const lineData: LineLayer = {
+      type: LayerType.Line,
+      ...pointsToLineGeometry(start, end),
+      fill: lastUsedColor,
+      lineStyle: lastUsedLineStyle,
+      ...(startBinding ? { startBinding } : {}),
+      ...(endBinding ? { endBinding } : {}),
+    };
+
+    liveLayerIds.push(layerId);
+    liveLayers.set(layerId, new LiveObject<Layer>(lineData));
+
+    setMyPresence({ selection: [layerId] }, { addToHistory: true });
+    setCanvasState({ mode: CanvasMode.None });
+  }, [lastUsedColor, lastUsedLineStyle]);
+
+  const startLineInsert = useMutation((
+    { storage },
+    point: Point,
+  ) => {
+    const snap = findNearestAnchorPoint(
+      point,
+      layerIds,
+      storage.get("layers").toImmutable(),
+    );
+    const origin = snap ? snap.point : point;
+
+    setCanvasState({
+      mode: CanvasMode.Inserting,
+      layerType: LayerType.Line,
+      origin,
+      current: origin,
+      startBinding: snap?.binding,
+    });
+  }, [layerIds]);
+
+  const updateLineInsert = useMutation((
+    { storage },
+    point: Point,
+  ) => {
+    if (
+      canvasState.mode !== CanvasMode.Inserting ||
+      canvasState.layerType !== LayerType.Line ||
+      !canvasState.origin
+    ) {
+      return;
+    }
+
+    const snap = findNearestAnchorPoint(
+      point,
+      layerIds,
+      storage.get("layers").toImmutable(),
+    );
+
+    setCanvasState({
+      ...canvasState,
+      current: snap ? snap.point : point,
+      endBinding: snap?.binding,
+    });
+  }, [canvasState, layerIds]);
+
   const translateSelectedLayers = useMutation((
     { storage, self },
     point: Point,
@@ -116,18 +243,57 @@ export const Canvas = ({
     };
 
     const liveLayers = storage.get("layers");
+    const selectedSet = new Set(self.presence.selection);
+    const movedIds = new Set<string>();
 
     for (const id of self.presence.selection) {
       const layer = liveLayers.get(id);
 
-      if (layer) {
-        layer.update({
-          x: layer.get("x") + offset.x,
-          y: layer.get("y") + offset.y,
-        });
+      if (!layer) {
+        continue;
       }
+
+      if (layer.get("type") === LayerType.Line) {
+        const lineLayer = layer as LiveObject<LineLayer>;
+        const startBinding = lineLayer.get("startBinding");
+        const endBinding = lineLayer.get("endBinding");
+        const startBoundInSelection = Boolean(startBinding && selectedSet.has(startBinding.layerId));
+        const endBoundInSelection = Boolean(endBinding && selectedSet.has(endBinding.layerId));
+
+        if (!startBoundInSelection && !endBoundInSelection) {
+          if (startBinding) lineLayer.delete("startBinding");
+          if (endBinding) lineLayer.delete("endBinding");
+          lineLayer.update({
+            x: lineLayer.get("x") + offset.x,
+            y: lineLayer.get("y") + offset.y,
+          });
+        } else {
+          if (startBinding && !startBoundInSelection) {
+            lineLayer.delete("startBinding");
+          }
+          if (endBinding && !endBoundInSelection) {
+            lineLayer.delete("endBinding");
+          }
+          const endpoints = getLineEndpoints(lineLayer.toObject());
+          const nextStart = startBoundInSelection
+            ? endpoints.start
+            : { x: endpoints.start.x + offset.x, y: endpoints.start.y + offset.y };
+          const nextEnd = endBoundInSelection
+            ? endpoints.end
+            : { x: endpoints.end.x + offset.x, y: endpoints.end.y + offset.y };
+          lineLayer.update(pointsToLineGeometry(nextStart, nextEnd));
+        }
+        continue;
+      }
+
+      layer.update({
+        x: layer.get("x") + offset.x,
+        y: layer.get("y") + offset.y,
+      });
+      movedIds.add(id);
     }
 
+    syncConnectedLines(liveLayers, movedIds);
     setCanvasState({ mode: CanvasMode.Translating, current: point });
   }, 
   [
@@ -262,24 +428,79 @@ export const Canvas = ({
     );
 
     const liveLayers = storage.get("layers");
-    const layer = liveLayers.get(self.presence.selection[0]);
+    const targetId = self.presence.selection[0];
+    const layer = liveLayers.get(targetId);
 
     if (layer) {
       layer.update(bounds);
+      syncConnectedLines(liveLayers, new Set([targetId]));
     };
   }, [canvasState]);
+
+  const updateLineEndpoint = useMutation((
+    { storage, self },
+    point: Point,
+  ) => {
+    if (canvasState.mode !== CanvasMode.LineEndpoint) {
+      return;
+    }
+
+    const liveLayers = storage.get("layers");
+    const layer = liveLayers.get(self.presence.selection[0]);
+
+    if (!layer || layer.get("type") !== LayerType.Line) {
+      return;
+    }
+
+    const lineLayer = layer as LiveObject<LineLayer>;
+    const snap = findNearestAnchorPoint(
+      point,
+      layerIds,
+      liveLayers.toImmutable(),
+    );
+    const nextPoint = snap ? snap.point : point;
+    const endpoints = getLineEndpoints(lineLayer.toObject());
+
+    if (canvasState.endpoint === "start") {
+      if (snap) {
+        lineLayer.set("startBinding", snap.binding);
+      } else {
+        lineLayer.delete("startBinding");
+      }
+      lineLayer.update(pointsToLineGeometry(nextPoint, endpoints.end));
+    } else {
+      if (snap) {
+        lineLayer.set("endBinding", snap.binding);
+      } else {
+        lineLayer.delete("endBinding");
+      }
+      lineLayer.update(pointsToLineGeometry(endpoints.start, nextPoint));
+    }
+  }, [canvasState, layerIds]);
+
+  const onLineEndpointPointerDown = useCallback((
+    endpoint: "start" | "end",
+  ) => {
+    if (!canWrite) return;
+    history.pause();
+    setCanvasState({
+      mode: CanvasMode.LineEndpoint,
+      endpoint,
+    });
+  }, [canWrite, history]);
 
   const onResizeHandlePointerDown = useCallback((
     corner: Side,
     initialBounds: XYWH,
   ) => {
+    if (!canWrite) return;
     history.pause();
     setCanvasState({
       mode: CanvasMode.Resizing,
       initialBounds,
       corner,
     });
-  }, [history]);
+  }, [canWrite, history]);
 
   const onWheel = useCallback((e: React.WheelEvent) => {
     setCamera((camera) => ({
@@ -296,6 +517,18 @@ export const Canvas = ({
 
     const current = pointerEventToCanvasPoint(e, camera);
 
+    if (!canWrite) {
+      setHoverPoint(null);
+      setMyPresence({ cursor: current });
+      return;
+    }
+
+    const isConnectingLine =
+      (canvasState.mode === CanvasMode.Inserting && canvasState.layerType === LayerType.Line) ||
+      canvasState.mode === CanvasMode.LineEndpoint;
+
+    setHoverPoint(isConnectingLine ? current : null);
+
     if (canvasState.mode === CanvasMode.Pressing) {
       startMultiSelection(current, canvasState.origin);
     } else if (canvasState.mode === CanvasMode.SelectionNet) {
@@ -304,6 +537,14 @@ export const Canvas = ({
       translateSelectedLayers(current);
     } else if (canvasState.mode === CanvasMode.Resizing) {
       resizeSelectedLayer(current);
+    } else if (canvasState.mode === CanvasMode.LineEndpoint) {
+      updateLineEndpoint(current);
+    } else if (
+      canvasState.mode === CanvasMode.Inserting &&
+      canvasState.layerType === LayerType.Line &&
+      canvasState.origin
+    ) {
+      updateLineInsert(current);
     } else if (canvasState.mode === CanvasMode.Pencil) {
       continueDrawing(current, e);
     }
@@ -311,25 +552,33 @@ export const Canvas = ({
     setMyPresence({ cursor: current });
   }, 
   [
+    canWrite,
     continueDrawing,
     camera,
     canvasState,
     resizeSelectedLayer,
     translateSelectedLayers,
     startMultiSelection,
+    updateLineEndpoint,
+    updateLineInsert,
     updateSelectionNet,
   ]);
 
   const onPointerLeave = useMutation(({ setMyPresence }) => {
+    setHoverPoint(null);
     setMyPresence({ cursor: null });
   }, []);
 
   const onPointerDown = useCallback((
     e: React.PointerEvent,
   ) => {
+    if (!canWrite) return;
     const point = pointerEventToCanvasPoint(e, camera);
 
     if (canvasState.mode === CanvasMode.Inserting) {
+      if (canvasState.layerType === LayerType.Line) {
+        startLineInsert(point);
+      }
       return;
     }
 
@@ -339,12 +588,13 @@ export const Canvas = ({
     }
 
     setCanvasState({ origin: point, mode: CanvasMode.Pressing });
-  }, [camera, canvasState.mode, setCanvasState, startDrawing]);
+  }, [camera, canWrite, canvasState, setCanvasState, startDrawing, startLineInsert]);
 
   const onPointerUp = useMutation((
     {},
     e
   ) => {
+    if (!canWrite) return;
     const point = pointerEventToCanvasPoint(e, camera);
 
     if (
@@ -358,8 +608,34 @@ export const Canvas = ({
     } else if (canvasState.mode === CanvasMode.Pencil) {
       insertPath();
     } else if (canvasState.mode === CanvasMode.Inserting) {
-      insertLayer(canvasState.layerType, point);
+      if (canvasState.layerType === LayerType.Line) {
+        const startPoint = canvasState.origin ?? point;
+        const endPoint = canvasState.current ?? point;
+        const distance = Math.hypot(
+          endPoint.x - startPoint.x,
+          endPoint.y - startPoint.y,
+        );
+
+        if (distance >= 5) {
+          insertLine(
+            startPoint,
+            endPoint,
+            canvasState.startBinding,
+            canvasState.endBinding,
+          );
+        } else {
+          insertLine(
+            startPoint,
+            { x: startPoint.x + 120, y: startPoint.y },
+            canvasState.startBinding,
+          );
+        }
+        setHoverPoint(null);
+      } else {
+        insertLayer(canvasState.layerType, point);
+      }
     } else {
+      setHoverPoint(null);
       setCanvasState({
         mode: CanvasMode.None,
       });
@@ -368,11 +644,13 @@ export const Canvas = ({
     history.resume();
   }, 
   [
+    canWrite,
     setCanvasState,
     camera,
     canvasState,
     history,
     insertLayer,
+    insertLine,
     unselectLayers,
     insertPath
   ]);
@@ -385,6 +663,7 @@ export const Canvas = ({
     layerId: string,
   ) => {
     if (
+      !canWrite ||
       canvasState.mode === CanvasMode.Pencil ||
       canvasState.mode === CanvasMode.Inserting
     ) {
@@ -402,6 +681,7 @@ export const Canvas = ({
     setCanvasState({ mode: CanvasMode.Translating, current: point });
   }, 
   [
+    canWrite,
     setCanvasState,
     camera,
     history,
@@ -426,6 +706,10 @@ export const Canvas = ({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (!canWrite) {
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isEditingText =
         target?.isContentEditable ||
@@ -466,6 +750,9 @@ export const Canvas = ({
         case "o":
           setCanvasState({ mode: CanvasMode.Inserting, layerType: LayerType.Ellipse });
           break;
+        case "l":
+          setCanvasState({ mode: CanvasMode.Inserting, layerType: LayerType.Line });
+          break;
         case "p":
           setCanvasState({ mode: CanvasMode.Pencil });
           break;
@@ -477,7 +764,7 @@ export const Canvas = ({
     return () => {
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [deleteLayers, history]);
+  }, [canWrite, deleteLayers, history]);
 
   return (
     <main
@@ -492,20 +779,30 @@ export const Canvas = ({
           : undefined
       }
     >
-      <Info boardId={boardId} />
-      <Participants />
-      <Toolbar
-        canvasState={canvasState}
-        setCanvasState={setCanvasState}
-        canRedo={canRedo}
-        canUndo={canUndo}
-        undo={history.undo}
-        redo={history.redo}
-      />
-      <SelectionTools
-        camera={camera}
-        setLastUsedColor={setLastUsedColor}
-      />
+      <Info boardId={boardId} canEdit={canWrite} />
+      <Participants boardId={boardId} />
+      {canWrite ? (
+        <>
+          <Toolbar
+            canvasState={canvasState}
+            setCanvasState={setCanvasState}
+            canRedo={canRedo}
+            canUndo={canUndo}
+            undo={history.undo}
+            redo={history.redo}
+          />
+          <SelectionTools
+            camera={camera}
+            setLastUsedColor={setLastUsedColor}
+            setLastUsedLineStyle={setLastUsedLineStyle}
+          />
+        </>
+      ) : (
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-x-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-slate-800 px-4 py-2.5 text-xs font-medium text-slate-200 shadow-xl">
+          <Eye className="h-3.5 w-3.5 text-teal-400" />
+          <span>View only — you can pan and inspect this canvas</span>
+        </div>
+      )}
 
       <div className="hidden sm:flex absolute bottom-5 left-4 z-10 items-center gap-x-2 bg-white/95 backdrop-blur-md border border-stone-200/90 shadow-lg shadow-slate-900/5 rounded-2xl px-3 py-2 text-xs font-medium text-slate-600">
         <span className="h-2 w-2 rounded-full bg-teal-500" />
@@ -558,11 +855,47 @@ export const Canvas = ({
               id={layerId}
               onLayerPointerDown={onLayerPointerDown}
               selectionColor={layerIdsToColorSelection[layerId]}
+              readOnly={!canWrite}
             />
           ))}
-          <SelectionBox
-            onResizeHandlePointerDown={onResizeHandlePointerDown}
-          />
+          {canWrite && (
+            <>
+              <SelectionBox
+                onResizeHandlePointerDown={onResizeHandlePointerDown}
+                onLineEndpointPointerDown={onLineEndpointPointerDown}
+              />
+              {((canvasState.mode === CanvasMode.Inserting &&
+                canvasState.layerType === LayerType.Line) ||
+                canvasState.mode === CanvasMode.LineEndpoint) && (
+                <ConnectorPreview
+                  layerIds={layerIds}
+                  hoverPoint={hoverPoint}
+                  origin={
+                    canvasState.mode === CanvasMode.Inserting
+                      ? canvasState.origin
+                      : undefined
+                  }
+                  current={
+                    canvasState.mode === CanvasMode.Inserting
+                      ? canvasState.current
+                      : undefined
+                  }
+                  startBinding={
+                    canvasState.mode === CanvasMode.Inserting
+                      ? canvasState.startBinding
+                      : undefined
+                  }
+                  endBinding={
+                    canvasState.mode === CanvasMode.Inserting
+                      ? canvasState.endBinding
+                      : undefined
+                  }
+                  lineStyle={lastUsedLineStyle}
+                  color={lastUsedColor}
+                />
+              )}
+            </>
+          )}
           {canvasState.mode === CanvasMode.SelectionNet && canvasState.current != null && (
             <rect
               className="fill-teal-500/10 stroke-teal-600 stroke-[1.5]"

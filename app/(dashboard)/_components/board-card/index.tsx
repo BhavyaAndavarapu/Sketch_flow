@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import Link from "next/link";
 import Image from "next/image";
 import { useAuth } from "@clerk/nextjs";
-import { MoreHorizontal, Star } from "lucide-react";
+import { Eye, MoreHorizontal, Star } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 import { api } from "@/convex/_generated/api";
@@ -25,6 +25,8 @@ interface BoardCardProps {
   imageUrl: string;
   orgId: string;
   isFavorite: boolean;
+  access: "edit" | "view";
+  isOwner: boolean;
 }
 
 export const BoardCard = ({
@@ -36,6 +38,8 @@ export const BoardCard = ({
   imageUrl,
   orgId,
   isFavorite,
+  access,
+  isOwner,
 }: BoardCardProps) => {
   const { userId } = useAuth();
 
@@ -83,12 +87,20 @@ export const BoardCard = ({
           />
           <Overlay />
 
-          {isFavorite && (
-            <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-sm">
-              <Star className="h-2.5 w-2.5 fill-slate-950" />
-              Starred
-            </span>
-          )}
+          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+            {isFavorite && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-sm">
+                <Star className="h-2.5 w-2.5 fill-slate-950" />
+                Starred
+              </span>
+            )}
+            {access === "view" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/75 backdrop-blur-sm px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+                <Eye className="h-2.5 w-2.5" />
+                View only
+              </span>
+            )}
+          </div>
 
           <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
             <button
@@ -108,6 +120,8 @@ export const BoardCard = ({
             <Actions
               id={id}
               title={title}
+              canEdit={access === "edit"}
+              isOwner={isOwner}
               side="right"
             >
               <button
